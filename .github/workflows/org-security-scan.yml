@@ -1,0 +1,42 @@
+# Scanning de seguridad de la org (Semgrep, Trivy, Checkov, gitleaks) vía
+# belo-app/infra-pipes. Arranca en report_only: los hallazgos aparecen como
+# avisos y en un comentario del PR, y el check queda en verde. Cuando el equipo
+# revise la primera corrida, se saca report_only y se puede volver required check.
+# El schedule semanal escanea el repo entero aunque no entren PRs (CVEs nuevos).
+name: Org Security Scan
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: org-security-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  org-security-scan:
+    uses: belo-app/infra-pipes/.github/workflows/security-scan.yml@main
+    with:
+      project_type: generic
+      backend_dir: "."
+      run_container_scan: false
+      enforce_cost_tags: false   # sin Terraform
+      report_only: true
+    secrets:
+      SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+
+  security-scan-comment:
+    needs: org-security-scan
+    if: always() && github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    uses: belo-app/infra-pipes/.github/workflows/security-scan-comment.yml@main
+    with:
+      report_only: true
